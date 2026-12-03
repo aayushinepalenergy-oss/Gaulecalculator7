@@ -1,0 +1,487 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account identity, subscription status, and preferences stored under users/{uid}",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "lastLogin": { "type": ["string", "number"] },
+        "subscriptionPlan": { "type": "string" },
+        "subscriptionStatus": { "type": "string" },
+        "accountStatus": { "type": "string" },
+        "nonSensitiveSettings": {
+          "type": "object",
+          "properties": {
+            "language": { "type": "string" },
+            "currency": { "type": "string" },
+            "pinnedTools": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "provider": { "type": "string" },
+        "isAnonymous": { "type": "boolean" },
+        "linkedProviders": { "type": "array", "items": { "type": "string" } },
+        "phoneLocked": { "type": "boolean" },
+        "profileLocked": { "type": "boolean" },
+        "verifiedAt": { "type": ["number", "null"] },
+        "role": { "type": "string", "enum": ["user", "super_admin"] },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["uid", "name"]
+    },
+    "UserDataRecord": {
+      "title": "UserDataRecord",
+      "description": "User-isolated private record envelope stored under users/{uid}/{module}/{recordId}",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "module": { "type": "string" },
+        "action": { "type": "string", "enum": ["set", "delete"] },
+        "deleted": { "type": "boolean" },
+        "version": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "syncedAt": { "type": ["number", "null"] },
+        "data": { "type": ["object", "null"] }
+      },
+      "required": ["id", "ownerUid", "module", "action", "deleted", "version", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized Super Admin account record",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["super_admin"] },
+        "name": { "type": "string" },
+        "assignedBy": { "type": "string" },
+        "assignedAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Protected application branding, feature toggles, security policy, backup policy, and maintenance settings",
+      "type": "object",
+      "properties": {
+        "branding": { "type": "object" },
+        "features": { "type": "object" },
+        "securityPolicy": { "type": "object" },
+        "backupPolicy": { "type": "object" },
+        "maintenance": { "type": "object" },
+        "configVersion": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["branding", "features", "securityPolicy", "backupPolicy", "maintenance", "updatedAt"]
+    },
+    "SecurityLog": {
+      "title": "SecurityLog",
+      "description": "Immutable Super Admin security audit log entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "eventType": { "type": "string" },
+        "email": { "type": "string" },
+        "uid": { "type": "string" },
+        "details": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "source": { "type": "string" }
+      },
+      "required": ["id", "eventType", "timestamp"]
+    },
+    "CalendarVersion": {
+      "title": "CalendarVersion",
+      "description": "Published calendar dataset for specific Bikram Sambat year",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "year": { "type": "number" },
+        "status": { "type": "string" },
+        "publishedBy": { "type": "string" },
+        "publishedAt": { "type": "number" },
+        "totalDays": { "type": "number" },
+        "months": { "type": "string" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "year", "publishedBy", "publishedAt"]
+    },
+    "CalendarAuditLog": {
+      "title": "CalendarAuditLog",
+      "description": "Immutable audit trail of calendar operations",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "action": { "type": "string" },
+        "targetYear": { "type": "number" },
+        "authorEmail": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorRole": { "type": "string" },
+        "details": { "type": "string" },
+        "timestamp": { "type": "number" }
+      },
+      "required": ["id", "action", "authorEmail", "authorUid", "timestamp"]
+    },
+    "CalendarBackup": {
+      "title": "CalendarBackup",
+      "description": "Calendar backup snapshot for disaster recovery",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "year": { "type": "number" },
+        "label": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "dataSnapshot": { "type": "string" }
+      },
+      "required": ["id", "year", "createdBy", "timestamp"]
+    },
+    "MarketRates": {
+      "title": "MarketRates",
+      "description": "Daily Nepal Gold and Silver market rates",
+      "type": "object",
+      "properties": {
+        "gold_rate_per_tola": { "type": "number" },
+        "silver_rate_per_tola": { "type": "number" },
+        "gold_rate_purity": { "type": "string" },
+        "silver_rate_purity": { "type": "string" },
+        "source": { "type": "string" },
+        "updated_at": { "type": "number" },
+        "updated_by": { "type": "string" },
+        "rate_type": { "type": "string", "enum": ["official", "manual", "offline"] }
+      },
+      "required": ["gold_rate_per_tola", "silver_rate_per_tola", "updated_at"]
+    },
+    "AccountGovernance": {
+      "title": "AccountGovernance",
+      "description": "Non-private account status and subscription metadata managed for Super Admin governance",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayLabel": { "type": "string" },
+        "provider": { "type": "string" },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended", "guest"] },
+        "subscriptionPlan": { "type": "string", "enum": ["free", "premium_monthly", "premium_yearly", "lifetime_pro"] },
+        "subscriptionStatus": { "type": "string", "enum": ["active", "expired", "free", "suspended"] },
+        "appVersion": { "type": "string" },
+        "lastActiveAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["uid", "accountStatus", "subscriptionPlan", "updatedAt"]
+    },
+    "SecurityAuditEvent": {
+      "title": "SecurityAuditEvent",
+      "description": "User-isolated security audit trail (login, logout, account switch, backup, biometric, integrity alerts)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "eventType": { "type": "string" },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "details": { "type": "string" },
+        "timestamp": { "type": "number" },
+        "source": { "type": "string" }
+      },
+      "required": ["id", "ownerUid", "eventType", "timestamp"]
+    },
+    "OperationalMetric": {
+      "title": "OperationalMetric",
+      "description": "Aggregate non-private operational analytics summary maintained by Super Admin",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "totalAccounts": { "type": "number" },
+        "activeAccounts": { "type": "number" },
+        "suspendedAccounts": { "type": "number" },
+        "premiumAccounts": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["id", "totalAccounts", "updatedAt"]
+    },
+    "SharedHisabRecord": {
+      "title": "SharedHisabRecord",
+      "description": "Read-only shared hisab record snapshot keyed by cryptographically secure non-enumerable Share ID",
+      "type": "object",
+      "properties": {
+        "shareId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 28,
+          "pattern": "^[A-Z]{2,4}(-[A-HJ-NP-Z2-9]{4}){2,4}$"
+        },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerShopName": { "type": "string", "maxLength": 120 },
+        "originalRecordId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "moduleType": {
+          "type": "string",
+          "enum": ["milk_hisab", "dairy_hisab", "customer_hisab", "shop_hisab", "byaj_hisab", "other_hisab"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "disabled", "revoked"]
+        },
+        "readOnly": { "type": "boolean" },
+        "currency": { "type": "string", "enum": ["NPR", "INR"] },
+        "recordTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "periodLabel": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "object" },
+        "entries": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "version": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "lastSyncedAt": { "type": "number" }
+      },
+      "required": [
+        "shareId",
+        "ownerUid",
+        "ownerName",
+        "originalRecordId",
+        "moduleType",
+        "status",
+        "readOnly",
+        "currency",
+        "recordTitle",
+        "summary",
+        "entries",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedHisabAccessLog": {
+      "title": "SharedHisabAccessLog",
+      "description": "Immutable read-only access audit event recorded when an authorized viewer opens a shared hisab record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "shareId": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 28,
+          "pattern": "^[A-Z]{2,4}(-[A-HJ-NP-Z2-9]{4}){2,4}$"
+        },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "viewerUid": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "viewerLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "accessedAt": { "type": "string", "format": "date-time" },
+        "clientTimestamp": { "type": "number" }
+      },
+      "required": ["id", "shareId", "ownerUid", "viewerUid", "viewerLabel", "accessedAt"]
+    },
+    "RecycleBinRecord": {
+      "title": "RecycleBinRecord",
+      "description": "User-isolated Recycle Bin entry with server-trusted 30-day retention deadline and full recoverable snapshot",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "recordId": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "module": { "type": "string", "enum": ["recycle_bin"] },
+        "action": { "type": "string", "enum": ["set", "delete"] },
+        "deleted": { "type": "boolean" },
+        "version": { "type": "number" },
+        "updatedAt": { "type": "number" },
+        "syncedAt": { "type": ["number", "null"] },
+        "deletionStatus": {
+          "type": "string",
+          "enum": ["active", "restored", "permanently_deleted", "expired"]
+        },
+        "expiresAtMs": { "type": ["number", "null"] },
+        "serverDeletedAt": { "type": ["string", "null"], "format": "date-time" },
+        "serverExpiresAt": { "type": ["string", "null"], "format": "date-time" },
+        "data": { "type": ["object", "null"] }
+      },
+      "required": ["id", "ownerUid", "module", "action", "deleted", "version", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User account profile, UID identity, subscription, and preferences"
+    },
+    "/users/{userId}/notes/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated notes records"
+    },
+    "/users/{userId}/history/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated calculation history records"
+    },
+    "/users/{userId}/calculations/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated saved calculation records"
+    },
+    "/users/{userId}/savedRecords/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated saved calculator records"
+    },
+    "/users/{userId}/customers/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated Khata customer records"
+    },
+    "/users/{userId}/transactions/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated transaction records"
+    },
+    "/users/{userId}/khata/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated khata ledger entries"
+    },
+    "/users/{userId}/milkDiary/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated milk diary records"
+    },
+    "/users/{userId}/milkRecords/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated milk business calculation records"
+    },
+    "/users/{userId}/byajLedger/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated interest (Byaj) ledger records"
+    },
+    "/users/{userId}/hamroPasal/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated Hamro Pasal shops, customers, products, and orders"
+    },
+    "/users/{userId}/milkManagement/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated Dairy/Milk business management data"
+    },
+    "/users/{userId}/bankInvestment/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated bank and investment records"
+    },
+    "/users/{userId}/settings/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated app and tool settings"
+    },
+    "/users/{userId}/branding/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated dairy/shop branding profile"
+    },
+    "/users/{userId}/privateProfile/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated extended profile details and attachments"
+    },
+    "/users/{userId}/ramNaamJaap/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated Ram Naam Jaap Counter numeric session & daily target records (no audio recordings; strictly inaccessible to Super Admin)"
+    },
+    "/users/{userId}/sharedHisabIndex/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated owner index of generated Share IDs"
+    },
+    "/users/{userId}/savedSharedHisab/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated viewer bookmarks of Share IDs (always re-validated live against /shared_hisab/{shareId})"
+    },
+    "/users/{userId}/profile/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated extended profile settings & identity records"
+    },
+    "/users/{userId}/dairy/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated dairy/milk hisab records"
+    },
+    "/users/{userId}/byaj/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated interest (Byaj) hisab records"
+    },
+    "/users/{userId}/gold_silver/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated gold & silver rate calculation records"
+    },
+    "/users/{userId}/shop/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated shop POS records"
+    },
+    "/users/{userId}/bank/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated bank & investment records"
+    },
+    "/users/{userId}/income_expense/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated income and expense records"
+    },
+    "/users/{userId}/tractor/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated tractor / khet jotai field ploughing records"
+    },
+    "/users/{userId}/documents/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated customer documents, receipts, and PDF metadata"
+    },
+    "/users/{userId}/photos/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated photo metadata records"
+    },
+    "/users/{userId}/backups/{recordId}": {
+      "schema": "UserDataRecord",
+      "description": "User-isolated encrypted Firebase cloud backup index metadata"
+    },
+    "/users/{userId}/securityAuditLogs/{recordId}": {
+      "schema": "SecurityAuditEvent",
+      "description": "User-isolated immutable security audit log entries"
+    },
+    "/users/{userId}/recycle_bin/{recordId}": {
+      "schema": "RecycleBinRecord",
+      "description": "User-isolated Recycle Bin records with 30-day server-trusted automatic permanent deletion"
+    },
+    "/shared_hisab/{shareId}": {
+      "schema": "SharedHisabRecord",
+      "description": "Cryptographically addressed read-only shared hisab record (non-enumerable by viewers, owner-only writes, server-enforced status and expiration)"
+    },
+    "/shared_hisab/{shareId}/access_logs/{logId}": {
+      "schema": "SharedHisabAccessLog",
+      "description": "Immutable basic sharing activity events readable strictly by the parent share owner"
+    },
+    "/admins/{adminId}": {
+      "schema": "AdminUser",
+      "description": "Authorized Super Admin records"
+    },
+    "/app_config/{configId}": {
+      "schema": "AppConfig",
+      "description": "Protected application settings (Super Admin write only)"
+    },
+    "/security_logs/{logId}": {
+      "schema": "SecurityLog",
+      "description": "Immutable Super Admin security audit logs"
+    },
+    "/calendar_versions/{versionId}": {
+      "schema": "CalendarVersion",
+      "description": "Published calendar versions collection"
+    },
+    "/calendar_audit_logs/{logId}": {
+      "schema": "CalendarAuditLog",
+      "description": "Immutable audit log of all calendar modifications"
+    },
+    "/calendar_backups/{backupId}": {
+      "schema": "CalendarBackup",
+      "description": "Calendar point-in-time backups collection"
+    },
+    "/gold_silver_rates/{rateId}": {
+      "schema": "MarketRates",
+      "description": "Public gold and silver rates with Super Admin write access"
+    },
+    "/account_governance/{userId}": {
+      "schema": "AccountGovernance",
+      "description": "Non-private account status & subscription governance metadata for Super Admin oversight"
+    },
+    "/operational_analytics/{metricId}": {
+      "schema": "OperationalMetric",
+      "description": "Non-private operational summary counters for Super Admin dashboard"
+    }
+  }
+}

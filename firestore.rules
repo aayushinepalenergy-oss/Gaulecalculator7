@@ -1,0 +1,758 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------
+    // MY FIREBASE: CENTRAL PER-USER CLOUD STORAGE + READ-ONLY HISAB SHARING
+    //
+    // Security & Isolation Guarantees:
+    // - All user-generated private records live strictly under `/users/{userId}/{module}/{recordId}`.
+    // - Only the authenticated user with `request.auth.uid == userId` can read/write/delete
+    //   their own private documents. Cross-user private access is strictly denied.
+    // - Shared records live separately in `/shared_hisab/{shareId}` keyed by cryptographically
+    //   unpredictable Share IDs. Viewers can NEVER list/enumerate, edit, or delete shared records.
+    // - Revocation (`status == 'revoked'`) is terminal and immediate; expiration is enforced
+    //   server-side against `request.time`.
+    // -------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_.\\-:]+$');
+    }
+
+    // Cryptographically structured Share ID (e.g., MLK-58A5-K9X2-7P4M or HYD-58A5-K9X2)
+    // Rejects short 4-char IDs, sequential numbers, and oversized ID-poisoning strings.
+    function isValidShareId(shareId) {
+      return shareId is string &&
+        shareId.size() >= 12 &&
+        shareId.size() <= 28 &&
+        shareId.matches('^[A-Z]{2,4}(-[A-HJ-NP-Z2-9]{4}){2,4}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAllowedUserModule(mod) {
+      return mod in [
+        'profile',
+        'notes',
+        'history',
+        'calculations',
+        'savedRecords',
+        'customers',
+        'transactions',
+        'khata',
+        'dairy',
+        'milkDiary',
+        'milkRecords',
+        'byaj',
+        'byajLedger',
+        'gold_silver',
+        'shop',
+        'hamroPasal',
+        'bank',
+        'milkManagement',
+        'bankInvestment',
+        'income_expense',
+        'tractor',
+        'settings',
+        'branding',
+        'privateProfile',
+        'ramNaamJaap',
+        'sharedHisabIndex',
+        'savedSharedHisab',
+        'documents',
+        'photos',
+        'backups',
+        'recycle_bin'
+      ];
+    }
+
+    function isAllowedSharedModuleType(moduleType) {
+      return moduleType in [
+        'milk_hisab',
+        'dairy_hisab',
+        'customer_hisab',
+        'shop_hisab',
+        'byaj_hisab',
+        'other_hisab'
+      ];
+    }
+
+    function isValidSharedSummary(summary) {
+      return summary is map &&
+        summary.keys().hasOnly([
+          'totalAmount',
+          'paidAmount',
+          'balanceAmount',
+          'totalQuantity',
+          'quantityUnit',
+          'rateLabel',
+          'entryCount',
+          'extraLabel',
+          'extraValue'
+        ]) &&
+        summary.keys().hasAll(['totalAmount', 'paidAmount', 'balanceAmount', 'entryCount']) &&
+        summary.totalAmount is number &&
+        summary.paidAmount is number &&
+        summary.balanceAmount is number &&
+        summary.entryCount is number &&
+        summary.entryCount >= 0 &&
+        summary.entryCount <= 100000 &&
+        (!('totalQuantity' in summary) || summary.totalQuantity == null || summary.totalQuantity is number) &&
+        (!('quantityUnit' in summary) || (summary.quantityUnit is string && summary.quantityUnit.size() <= 32)) &&
+        (!('rateLabel' in summary) || (summary.rateLabel is string && summary.rateLabel.size() <= 80)) &&
+        (!('extraLabel' in summary) || (summary.extraLabel is string && summary.extraLabel.size() <= 64)) &&
+        (!('extraValue' in summary) || (summary.extraValue is string && summary.extraValue.size() <= 120));
+    }
+
+    function isValidSharedEntriesList(entries) {
+      return entries is list &&
+        entries.size() <= 250 &&
+        (entries.size() == 0 || (
+          entries[0] is map &&
+          entries[0].keys().hasOnly([
+            'id',
+            'date',
+            'bsDate',
+            'description',
+            'quantity',
+            'unit',
+            'rate',
+            'amount',
+            'paid',
+            'balance',
+            'type'
+          ]) &&
+          (!('id' in entries[0]) || (entries[0].id is string && entries[0].id.size() <= 120)) &&
+          (!('date' in entries[0]) || (entries[0].date is string && entries[0].date.size() <= 40)) &&
+          (!('bsDate' in entries[0]) || (entries[0].bsDate is string && entries[0].bsDate.size() <= 64)) &&
+          (!('description' in entries[0]) || (entries[0].description is string && entries[0].description.size() <= 200)) &&
+          (!('unit' in entries[0]) || (entries[0].unit is string && entries[0].unit.size() <= 32)) &&
+          (!('type' in entries[0]) || (entries[0].type is string && entries[0].type.size() <= 32))
+        ));
+    }
+
+    // Validation Blueprint (Pillar 2) for /shared_hisab/{shareId}
+    // Called on BOTH create and update; never touches existing()/resource.
+    function isValidSharedHisabPayload(data, shareId) {
+      return data.keys().hasOnly([
+        'shareId',
+        'ownerUid',
+        'ownerName',
+        'ownerShopName',
+        'originalRecordId',
+        'moduleType',
+        'status',
+        'readOnly',
+        'currency',
+        'recordTitle',
+        'customerName',
+        'periodLabel',
+        'summary',
+        'entries',
+        'notes',
+        'version',
+        'createdAt',
+        'updatedAt',
+        'expiresAt',
+        'lastSyncedAt'
+      ]) &&
+      data.keys().hasAll([
+        'shareId',
+        'ownerUid',
+        'ownerName',
+        'originalRecordId',
+        'moduleType',
+        'status',
+        'readOnly',
+        'currency',
+        'recordTitle',
+        'summary',
+        'entries',
+        'version',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.shareId is string &&
+      data.shareId == shareId &&
+      isValidShareId(data.shareId) &&
+      data.ownerUid is string &&
+      data.ownerUid.size() > 0 &&
+      data.ownerUid.size() <= 160 &&
+      data.ownerUid == request.auth.uid &&
+      data.ownerName is string &&
+      data.ownerName.size() > 0 &&
+      data.ownerName.size() <= 120 &&
+      (!('ownerShopName' in data) || (data.ownerShopName is string && data.ownerShopName.size() <= 120)) &&
+      data.originalRecordId is string &&
+      data.originalRecordId.size() > 0 &&
+      data.originalRecordId.size() <= 160 &&
+      isAllowedSharedModuleType(data.moduleType) &&
+      data.status in ['active', 'disabled', 'revoked'] &&
+      data.readOnly is bool &&
+      data.readOnly == true &&
+      data.currency in ['NPR', 'INR'] &&
+      data.recordTitle is string &&
+      data.recordTitle.size() > 0 &&
+      data.recordTitle.size() <= 160 &&
+      (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 120)) &&
+      (!('periodLabel' in data) || (data.periodLabel is string && data.periodLabel.size() <= 120)) &&
+      isValidSharedSummary(data.summary) &&
+      isValidSharedEntriesList(data.entries) &&
+      (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+      data.version is number &&
+      data.version >= 1 &&
+      data.version <= 1000000 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp &&
+      (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is timestamp) &&
+      (!('lastSyncedAt' in data) || data.lastSyncedAt == null || (data.lastSyncedAt is number && data.lastSyncedAt >= 0));
+    }
+
+    function isValidShareAccessLogPayload(data, shareId, logId) {
+      return data.keys().hasOnly([
+        'id',
+        'shareId',
+        'ownerUid',
+        'viewerUid',
+        'viewerLabel',
+        'accessedAt',
+        'clientTimestamp'
+      ]) &&
+      data.keys().hasAll([
+        'id',
+        'shareId',
+        'ownerUid',
+        'viewerUid',
+        'viewerLabel',
+        'accessedAt'
+      ]) &&
+      data.id is string &&
+      data.id == logId &&
+      data.id.size() > 0 &&
+      data.id.size() <= 120 &&
+      data.shareId is string &&
+      data.shareId == shareId &&
+      isValidShareId(data.shareId) &&
+      data.ownerUid is string &&
+      data.ownerUid.size() > 0 &&
+      data.ownerUid.size() <= 160 &&
+      data.viewerUid is string &&
+      data.viewerUid == request.auth.uid &&
+      data.viewerUid.size() > 0 &&
+      data.viewerUid.size() <= 160 &&
+      data.viewerLabel is string &&
+      data.viewerLabel.size() > 0 &&
+      data.viewerLabel.size() <= 80 &&
+      data.accessedAt is timestamp &&
+      (!('clientTimestamp' in data) || (data.clientTimestamp is number && data.clientTimestamp >= 0));
+    }
+
+    function isValidUserSecurityAuditPayload(data, userId, logId) {
+      return data.keys().hasOnly([
+        'id',
+        'ownerUid',
+        'eventType',
+        'severity',
+        'details',
+        'timestamp',
+        'source'
+      ]) &&
+      data.keys().hasAll(['id', 'ownerUid', 'eventType', 'timestamp']) &&
+      data.id is string &&
+      data.id == logId &&
+      data.ownerUid is string &&
+      data.ownerUid == userId &&
+      data.eventType is string &&
+      data.eventType.size() > 0 &&
+      data.eventType.size() <= 80 &&
+      (!('severity' in data) || data.severity in ['info', 'warning', 'critical']) &&
+      (!('details' in data) || (data.details is string && data.details.size() <= 512)) &&
+      (!('source' in data) || (data.source is string && data.source.size() <= 32)) &&
+      data.timestamp is number &&
+      data.timestamp >= 0;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.super_admin == true ||
+          request.auth.token.email == 'aayushinepalenergy@gmail.com' ||
+          (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin')
+        );
+    }
+
+    // Account profile document `/users/{userId}`
+    function isValidUserAccountPayload(data, userId) {
+      return data.keys().hasOnly([
+        'uid',
+        'ownerUid',
+        'email',
+        'name',
+        'photoURL',
+        'phoneNumber',
+        'createdAt',
+        'lastLogin',
+        'subscriptionPlan',
+        'subscriptionStatus',
+        'accountStatus',
+        'nonSensitiveSettings',
+        'provider',
+        'isAnonymous',
+        'linkedProviders',
+        'phoneLocked',
+        'profileLocked',
+        'verifiedAt',
+        'updatedAt',
+        'role'
+      ]) &&
+      (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+      (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid == userId)) &&
+      (!('email' in data) || (data.email is string && data.email.size() <= 256)) &&
+      (!('name' in data) || (data.name is string && data.name.size() <= 128)) &&
+      (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 32)) &&
+      (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1024 && !data.photoURL.matches('^data:image/.*'))) &&
+      (!('nonSensitiveSettings' in data) || (
+        data.nonSensitiveSettings is map &&
+        data.nonSensitiveSettings.keys().hasOnly(['language', 'currency', 'pinnedTools', 'driveVisibleExport', 'autoDriveSync'])
+      ));
+    }
+
+    // Structured per-UID data record `/users/{userId}/{module}/{recordId}`
+    function isValidUserDataRecord(data, userId, module, recordId) {
+      return (
+        module != 'recycle_bin' ? data.keys().hasOnly([
+          'id',
+          'ownerUid',
+          'module',
+          'action',
+          'deleted',
+          'version',
+          'updatedAt',
+          'syncedAt',
+          'data'
+        ]) : (
+          data.keys().hasOnly([
+            'id',
+            'ownerUid',
+            'module',
+            'action',
+            'deleted',
+            'version',
+            'updatedAt',
+            'syncedAt',
+            'data',
+            'recordId',
+            'deletionStatus',
+            'expiresAtMs',
+            'serverDeletedAt',
+            'serverExpiresAt',
+            'deletedAt',
+            'expiresAt'
+          ]) &&
+          (!('recordId' in data) || (data.recordId is string && data.recordId == recordId)) &&
+          (!('deletionStatus' in data) || data.deletionStatus in ['active', 'restored', 'permanently_deleted', 'expired']) &&
+          (!('expiresAtMs' in data) || data.expiresAtMs == null || (data.expiresAtMs is number && data.expiresAtMs >= 0)) &&
+          (!('serverDeletedAt' in data) || data.serverDeletedAt == null || data.serverDeletedAt is timestamp) &&
+          (!('serverExpiresAt' in data) || data.serverExpiresAt == null || data.serverExpiresAt is timestamp) &&
+          (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number || data.deletedAt is timestamp) &&
+          (!('expiresAt' in data) || data.expiresAt == null || data.expiresAt is number || data.expiresAt is timestamp)
+        )
+      ) &&
+      data.keys().hasAll([
+        'id',
+        'ownerUid',
+        'module',
+        'action',
+        'deleted',
+        'version',
+        'updatedAt'
+      ]) &&
+      data.id is string &&
+      data.id == recordId &&
+      data.ownerUid is string &&
+      data.ownerUid == userId &&
+      data.module is string &&
+      data.module == module &&
+      data.action in ['set', 'delete'] &&
+      data.deleted is bool &&
+      data.version is number &&
+      data.version >= 1 &&
+      data.updatedAt is number &&
+      data.updatedAt >= 0 &&
+      (!('syncedAt' in data) || data.syncedAt == null || data.syncedAt is number) &&
+      (!('data' in data) || data.data == null || data.data is map);
+    }
+
+    function isValidAppConfigPayload(data) {
+      return data.keys().hasAll([
+        'branding',
+        'features',
+        'securityPolicy',
+        'backupPolicy',
+        'maintenance',
+        'updatedAt'
+      ]) &&
+      data.branding is map &&
+      data.features is map &&
+      data.securityPolicy is map &&
+      data.backupPolicy is map &&
+      data.maintenance is map &&
+      data.updatedAt is number;
+    }
+
+    function isValidSecurityLogPayload(data) {
+      return data.keys().hasAll(['id', 'eventType', 'timestamp']) &&
+        data.id is string &&
+        data.id.size() <= 160 &&
+        data.eventType is string &&
+        data.eventType.size() <= 120 &&
+        data.timestamp is number;
+    }
+
+    function isValidAccountGovernancePayload(data, userId) {
+      return data.keys().hasOnly([
+        'uid',
+        'displayLabel',
+        'provider',
+        'accountStatus',
+        'subscriptionPlan',
+        'subscriptionStatus',
+        'appVersion',
+        'lastActiveAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasAll(['uid', 'accountStatus', 'subscriptionPlan', 'updatedAt']) &&
+      data.uid is string &&
+      data.uid == userId &&
+      data.accountStatus in ['active', 'suspended', 'guest'] &&
+      data.subscriptionPlan in ['free', 'premium_monthly', 'premium_yearly', 'lifetime_pro'] &&
+      (!('subscriptionStatus' in data) || data.subscriptionStatus in ['active', 'expired', 'free', 'suspended']) &&
+      (!('displayLabel' in data) || (data.displayLabel is string && data.displayLabel.size() <= 64)) &&
+      (!('provider' in data) || (data.provider is string && data.provider.size() <= 32)) &&
+      (!('appVersion' in data) || (data.appVersion is string && data.appVersion.size() <= 32)) &&
+      (!('lastActiveAt' in data) || data.lastActiveAt is number) &&
+      data.updatedAt is number;
+    }
+
+    function isValidOperationalMetricPayload(data, metricId) {
+      return data.keys().hasOnly([
+        'id',
+        'totalAccounts',
+        'activeAccounts',
+        'suspendedAccounts',
+        'premiumAccounts',
+        'updatedAt'
+      ]) &&
+      data.keys().hasAll(['id', 'totalAccounts', 'updatedAt']) &&
+      data.id is string &&
+      data.id == metricId &&
+      data.totalAccounts is number &&
+      (!('activeAccounts' in data) || data.activeAccounts is number) &&
+      (!('suspendedAccounts' in data) || data.suspendedAccounts is number) &&
+      (!('premiumAccounts' in data) || data.premiumAccounts is number) &&
+      data.updatedAt is number;
+    }
+
+    // -------------------------------------------------------------
+    // DEFAULT DENY CATCH-ALL
+    // -------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------
+    // LIGHTWEIGHT CONNECTIVITY PROBE
+    // -------------------------------------------------------------
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // -------------------------------------------------------------
+    // ADVANCED READ-ONLY HISAB SHARING SYSTEM (/shared_hisab/{shareId})
+    // - Non-enumerable by viewers: `allow list` strictly requires `resource.data.ownerUid == request.auth.uid`
+    // - Direct `get` by cryptographically secure Share ID only
+    // - Server-enforced Read-Only, Status (`active`), and Expiration (`request.time < expiresAt`)
+    // - Strictly Owner-only create, action-gated update, and delete
+    // - Revocation (`status == 'revoked'`) is a locked terminal state
+    // -------------------------------------------------------------
+    match /shared_hisab/{shareId} {
+      allow get: if isSignedIn() &&
+        isValidShareId(shareId) &&
+        resource != null && (
+          resource.data.ownerUid == request.auth.uid || (
+            resource.data.status == 'active' &&
+            resource.data.readOnly == true &&
+            (resource.data.expiresAt == null || request.time < resource.data.expiresAt)
+          )
+        );
+
+      // Viewers can NEVER enumerate/list shared records; only the owner can query their own shares.
+      allow list: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidShareId(shareId) &&
+        isValidSharedHisabPayload(incoming(), shareId) &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (!('expiresAt' in incoming()) || incoming().expiresAt == null || incoming().expiresAt > request.time);
+
+      allow update: if isSignedIn() &&
+        isValidShareId(shareId) &&
+        isValidSharedHisabPayload(incoming(), shareId) &&
+        existing().ownerUid == request.auth.uid &&
+        existing().status != 'revoked' &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().shareId == existing().shareId &&
+        incoming().originalRecordId == existing().originalRecordId &&
+        incoming().moduleType == existing().moduleType &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Owner updates authorized snapshot payload while share is active or disabled
+          (
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerName',
+              'ownerShopName',
+              'recordTitle',
+              'customerName',
+              'periodLabel',
+              'currency',
+              'summary',
+              'entries',
+              'notes',
+              'version',
+              'lastSyncedAt',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2: Owner enables, disables, or permanently revokes the Share ID
+          (
+            incoming().status in ['active', 'disabled', 'revoked'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action 3: Owner sets, extends, or clears optional expiration timestamp
+          (
+            incoming().status == existing().status &&
+            (!('expiresAt' in incoming()) || incoming().expiresAt == null || incoming().expiresAt > request.time) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['expiresAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isSignedIn() &&
+        isValidShareId(shareId) &&
+        existing().ownerUid == request.auth.uid;
+
+      // Immutable sharing activity logs (Master Gate on create; owner-only read/list/delete)
+      match /access_logs/{logId} {
+        allow get: if isSignedIn() &&
+          isValidShareId(shareId) &&
+          isValidId(logId) &&
+          resource != null &&
+          resource.data.ownerUid == request.auth.uid;
+
+        allow list: if isSignedIn() &&
+          isValidShareId(shareId) &&
+          resource.data.ownerUid == request.auth.uid;
+
+        allow create: if isSignedIn() &&
+          isValidShareId(shareId) &&
+          isValidId(logId) &&
+          isValidShareAccessLogPayload(incoming(), shareId, logId) &&
+          incoming().accessedAt == request.time &&
+          exists(/databases/$(database)/documents/shared_hisab/$(shareId)) &&
+          get(/databases/$(database)/documents/shared_hisab/$(shareId)).data.ownerUid == incoming().ownerUid &&
+          get(/databases/$(database)/documents/shared_hisab/$(shareId)).data.status == 'active' &&
+          get(/databases/$(database)/documents/shared_hisab/$(shareId)).data.readOnly == true &&
+          (
+            get(/databases/$(database)/documents/shared_hisab/$(shareId)).data.expiresAt == null ||
+            request.time < get(/databases/$(database)/documents/shared_hisab/$(shareId)).data.expiresAt
+          );
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+          isValidShareId(shareId) &&
+          isValidId(logId) &&
+          existing().ownerUid == request.auth.uid;
+      }
+    }
+
+    // -------------------------------------------------------------
+    // USER ACCOUNT PROFILE & PER-UID PRIVATE DATA COLLECTIONS
+    // - Strictly owned by `request.auth.uid == userId` (NO Super Admin bypass!)
+    // - `/users` root listing denied to prevent directory scraping
+    // -------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        (!('role' in incoming()) || incoming().role == 'user') &&
+        isValidUserAccountPayload(incoming(), userId);
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        !incoming().diff(existing()).affectedKeys().hasAny(['role']) &&
+        isValidUserAccountPayload(incoming(), userId);
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      // Per-UID security audit trail (immutable; owner may delete only during full account deletion)
+      match /securityAuditLogs/{logId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(logId) && request.auth.uid == userId && (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(logId) &&
+          request.auth.uid == userId &&
+          isValidUserSecurityAuditPayload(incoming(), userId, logId);
+        allow update: if false;
+        allow delete: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(logId) &&
+          request.auth.uid == userId &&
+          resource.data.ownerUid == request.auth.uid;
+      }
+
+      match /{module}/{recordId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(recordId) &&
+          isAllowedUserModule(module) &&
+          request.auth.uid == userId &&
+          (resource == null || resource.data.ownerUid == request.auth.uid);
+        allow list: if isSignedIn() &&
+          isValidId(userId) &&
+          isAllowedUserModule(module) &&
+          request.auth.uid == userId;
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(recordId) &&
+          isAllowedUserModule(module) &&
+          request.auth.uid == userId &&
+          isValidUserDataRecord(incoming(), userId, module, recordId);
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(recordId) &&
+          isAllowedUserModule(module) &&
+          request.auth.uid == userId &&
+          existing().ownerUid == request.auth.uid &&
+          incoming().ownerUid == existing().ownerUid &&
+          isValidUserDataRecord(incoming(), userId, module, recordId);
+        allow delete: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(recordId) &&
+          isAllowedUserModule(module) &&
+          request.auth.uid == userId &&
+          resource.data.ownerUid == request.auth.uid;
+      }
+    }
+
+    // -------------------------------------------------------------
+    // AUTHORIZED ADMINISTRATORS ONLY
+    // -------------------------------------------------------------
+    match /admins/{adminId} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isSuperAdmin() &&
+        incoming().role == 'super_admin';
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------
+    // PROTECTED APP CONFIG (/app_config/{configId})
+    // -------------------------------------------------------------
+    match /app_config/{configId} {
+      allow read: if true;
+      allow create, update: if isSuperAdmin() && isValidAppConfigPayload(incoming());
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------
+    // IMMUTABLE SECURITY AUDIT LOGS (/security_logs/{logId})
+    // -------------------------------------------------------------
+    match /security_logs/{logId} {
+      allow read: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidSecurityLogPayload(incoming());
+      allow update, delete: if false;
+    }
+
+    match /super_admin_security/{docId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------
+    // CALENDAR VERSIONS, AUDIT LOGS & BACKUPS (Public calendar/admin managed)
+    // -------------------------------------------------------------
+    match /calendar_versions/{versionId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    match /calendar_audit_logs/{logId} {
+      allow read, create: if isSuperAdmin();
+      allow update, delete: if false;
+    }
+
+    match /calendar_backups/{backupId} {
+      allow read, write: if isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------
+    // GOLD & SILVER MARKET RATES
+    // -------------------------------------------------------------
+    match /gold_silver_rates/{rateId} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+
+    // -------------------------------------------------------------
+    // NON-PRIVATE ACCOUNT GOVERNANCE & SUBSCRIPTIONS (/account_governance/{userId})
+    // -------------------------------------------------------------
+    match /account_governance/{userId} {
+      allow get: if isValidId(userId) && ((isSignedIn() && request.auth.uid == userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId) &&
+        isValidAccountGovernancePayload(incoming(), userId) && (
+          isSuperAdmin() ||
+          (
+            isSignedIn() &&
+            request.auth.uid == userId &&
+            incoming().subscriptionPlan == 'free' &&
+            incoming().accountStatus in ['active', 'guest']
+          )
+        );
+      allow update: if isValidId(userId) &&
+        isValidAccountGovernancePayload(incoming(), userId) && (
+          isSuperAdmin() ||
+          (
+            isSignedIn() &&
+            request.auth.uid == userId &&
+            !incoming().diff(existing()).affectedKeys().hasAny(['accountStatus', 'subscriptionPlan', 'subscriptionStatus'])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // -------------------------------------------------------------
+    // NON-PRIVATE OPERATIONAL ANALYTICS (/operational_analytics/{metricId})
+    // -------------------------------------------------------------
+    match /operational_analytics/{metricId} {
+      allow read: if isSuperAdmin();
+      allow create, update: if isValidId(metricId) &&
+        isSuperAdmin() &&
+        isValidOperationalMetricPayload(incoming(), metricId);
+      allow delete: if false;
+    }
+  }
+}
